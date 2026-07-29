@@ -378,4 +378,76 @@ describe("NewsDownloader module", function()
             assert.is_nil(getFeedItemTimestamp({ title = "x", link = "y" }))
         end)
     end)
+
+    describe("removeNewsButKeepFeedConfig", function()
+        local DataStorage = require("datastorage")
+        local FFIUtil = require("ffi/util")
+        local UIManager = require("ui/uimanager")
+        local lfs = require("libs/libkoreader-lfs")
+
+        local tmp_dir = DataStorage:getDataDir() .. "/newsdownloader.test.tmp"
+        local saved_dir, saved_show
+
+        local function touch(path)
+            local f = assert(io.open(path, "w"))
+            f:write("x")
+            f:close()
+        end
+
+        before_each(function()
+            saved_dir = NewsDownloader.download_dir
+            -- the delete reports its result through a widget; keep the test headless
+            saved_show = UIManager.show
+            UIManager.show = function() end
+
+            FFIUtil.purgeDir(tmp_dir)
+            lfs.mkdir(tmp_dir)
+        end)
+
+        after_each(function()
+            NewsDownloader.download_dir = saved_dir
+            UIManager.show = saved_show
+            FFIUtil.purgeDir(tmp_dir)
+        end)
+
+        -- Regression test for #15508: the download folder is user-selectable, so
+        -- it can legitimately contain files the plugin never created. Deleting
+        -- "all downloaded items" must not take the rest of the folder with it.
+        it("leaves files it did not download alone", function()
+            -- a book, its sidecar directory, and a sync tool's marker directory
+            local not_ours = {
+                "MyBook.epub",
+                "MyBook.sdr",
+                "MyBook.sdr/metadata.epub.lua",
+                ".stfolder",
+                ".stfolder/marker",
+            }
+            touch(tmp_dir .. "/MyBook.epub")
+            lfs.mkdir(tmp_dir .. "/MyBook.sdr")
+            touch(tmp_dir .. "/MyBook.sdr/metadata.epub.lua")
+            lfs.mkdir(tmp_dir .. "/.stfolder")
+            touch(tmp_dir .. "/.stfolder/marker")
+
+            NewsDownloader.download_dir = tmp_dir
+            NewsDownloader:removeNewsButKeepFeedConfig()
+
+            local deleted = {}
+            for _, entry in ipairs(not_ours) do
+                if lfs.attributes(tmp_dir .. "/" .. entry, "mode") == nil then
+                    table.insert(deleted, entry)
+                end
+            end
+            assert.same({}, deleted)
+        end)
+
+        it("keeps the feed config", function()
+            touch(tmp_dir .. "/" .. NewsDownloader.feed_config_file)
+
+            NewsDownloader.download_dir = tmp_dir
+            NewsDownloader:removeNewsButKeepFeedConfig()
+
+            assert.is_not_nil(
+                lfs.attributes(tmp_dir .. "/" .. NewsDownloader.feed_config_file, "mode"))
+        end)
+    end)
 end)
