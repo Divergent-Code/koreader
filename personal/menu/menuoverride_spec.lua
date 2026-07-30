@@ -1,6 +1,18 @@
--- Verification for the generated menu overrides. Not part of the repo.
+-- Verification for the generated menu overrides. This tests my config, not
+-- KOReader, which is why it lives under personal/ rather than in spec/unit/.
 -- Proves that every entry the generator hid is really gone -- not merely
 -- unplaced and re-attached as an orphan with the "NEW: " prefix.
+--
+-- Run it by copying this file into the build tree's spec/unit/ and pointing it
+-- at the generated files:
+--
+--   cp personal/menu/menuoverride_spec.lua spec/unit/
+--   KO_MENU_GENERATED=/repo/personal/menu/generated ./kodev test front menuoverride
+--
+-- The default suits the container layout used to build this (repo mounted at
+-- /repo); override the variable if it lives somewhere else.
+
+local GENERATED = os.getenv("KO_MENU_GENERATED") or "/repo/personal/menu/generated"
 
 describe("generated menu override", function()
     local MenuSorter
@@ -8,6 +20,17 @@ describe("generated menu override", function()
         require("commonrequire")
         MenuSorter = require("ui/menusorter")
     end)
+
+    local function readGenerated(name)
+        local path = GENERATED .. "/" .. name
+        local f = io.open(path, "r")
+        if not f then
+            error(("generated file not found: %s\nSet KO_MENU_GENERATED to the folder holding it.")
+                  :format(path))
+        end
+        f:close()
+        return dofile(path)
+    end
 
     local function deepcopy(t)
         if type(t) ~= "table" then return t end
@@ -37,9 +60,9 @@ describe("generated menu override", function()
         if node.sub_item_table then collect(node.sub_item_table, found, depth + 1) end
     end
 
-    local function check(order_module, generated_path)
+    local function check(order_module, generated_name)
         local upstream = deepcopy(require(order_module))
-        local user = dofile(generated_path)
+        local user = readGenerated(generated_name)
 
         local item_table = {["KOMenu:menu_buttons"] = {}}
         for id in pairs(allIds(upstream)) do
@@ -55,8 +78,8 @@ describe("generated menu override", function()
         return found, user
     end
 
-    local function assertHidden(order_module, generated_path)
-        local found, user = check(order_module, generated_path)
+    local function assertHidden(order_module, generated_name)
+        local found, user = check(order_module, generated_name)
 
         local leaked, orphaned = {}, {}
         for _, id in ipairs(user["KOMenu:disabled"]) do
@@ -74,7 +97,7 @@ describe("generated menu override", function()
 
     it("hides every disabled reader entry, with none re-attached as orphans", function()
         local found = assertHidden("ui/elements/reader_menu_order",
-                                   "/work/out-reader_menu_order.lua")
+                                   "reader_menu_order.lua")
         -- and the things worth keeping are still there
         for _, id in ipairs({"table_of_contents", "bookmarks", "frontlight",
                              "night_mode", "change_font", "history",
@@ -85,7 +108,7 @@ describe("generated menu override", function()
 
     it("hides every disabled file manager entry, with none re-attached as orphans", function()
         local found = assertHidden("ui/elements/filemanager_menu_order",
-                                   "/work/out-filemanager_menu_order.lua")
+                                   "filemanager_menu_order.lua")
         for _, id in ipairs({"history", "favorites", "frontlight", "more_tools"}) do
             assert.is_truthy(found[id], id .. " should still be in the menu")
         end

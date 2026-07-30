@@ -76,6 +76,14 @@ into the device's `<data dir>/settings/` — on Kobo, `/mnt/onboard/.adds/koread
 
 `menuoverride_spec.lua` runs the real `MenuSorter` over the generated output and
 asserts every hidden entry is genuinely gone rather than re-attached as an
-orphan. It expects the generated files at `/work/out-*.lua`, so it is run by
-copying it into `spec/unit/` inside the build container rather than living in
-the repo's spec tree — it tests my config, not KOReader.
+orphan. It lives here rather than in `spec/unit/` because it tests my config,
+not KOReader, so run it by copying it into the build tree:
+
+```bash
+cp personal/menu/menuoverride_spec.lua spec/unit/
+KO_MENU_GENERATED=/repo/personal/menu/generated ./kodev test front menuoverride
+```
+
+`KO_MENU_GENERATED` defaults to `/repo/personal/menu/generated`, which is where
+the repo lands in the build container. Point it elsewhere if that changes; if
+the files are missing it says so and names the path it tried.

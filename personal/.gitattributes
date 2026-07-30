@@ -1,0 +1,3 @@
+# Generated and hand-edited Lua here is written by tooling that emits LF.
+# Pin it so regenerating on Windows does not show up as whole-file churn.
+* text eol=lf
