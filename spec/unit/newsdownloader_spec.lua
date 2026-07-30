@@ -394,12 +394,19 @@ describe("NewsDownloader module", function()
             f:close()
         end
 
+        -- download_dir always carries a trailing slash in the running plugin, and
+        -- the delete relies on it to build paths, so the tests keep that invariant.
+        local function useTmpAsDownloadDir()
+            NewsDownloader.download_dir = tmp_dir .. "/"
+        end
+
         before_each(function()
             saved_dir = NewsDownloader.download_dir
             -- the delete reports its result through a widget; keep the test headless
             saved_show = UIManager.show
             UIManager.show = function() end
 
+            NewsDownloader:forgetCreatedDirs()
             FFIUtil.purgeDir(tmp_dir)
             lfs.mkdir(tmp_dir)
         end)
@@ -407,6 +414,7 @@ describe("NewsDownloader module", function()
         after_each(function()
             NewsDownloader.download_dir = saved_dir
             UIManager.show = saved_show
+            NewsDownloader:forgetCreatedDirs()
             FFIUtil.purgeDir(tmp_dir)
         end)
 
@@ -428,7 +436,7 @@ describe("NewsDownloader module", function()
             lfs.mkdir(tmp_dir .. "/.stfolder")
             touch(tmp_dir .. "/.stfolder/marker")
 
-            NewsDownloader.download_dir = tmp_dir
+            useTmpAsDownloadDir()
             NewsDownloader:removeNewsButKeepFeedConfig()
 
             local deleted = {}
@@ -443,11 +451,37 @@ describe("NewsDownloader module", function()
         it("keeps the feed config", function()
             touch(tmp_dir .. "/" .. NewsDownloader.feed_config_file)
 
-            NewsDownloader.download_dir = tmp_dir
+            useTmpAsDownloadDir()
             NewsDownloader:removeNewsButKeepFeedConfig()
 
             assert.is_not_nil(
                 lfs.attributes(tmp_dir .. "/" .. NewsDownloader.feed_config_file, "mode"))
+        end)
+
+        -- The other half of #15508: scoping the delete must not stop it working.
+        it("still deletes the feed folders it created", function()
+            lfs.mkdir(tmp_dir .. "/Some Feed")
+            touch(tmp_dir .. "/Some Feed/article.epub")
+            NewsDownloader:recordCreatedDir("Some Feed")
+
+            useTmpAsDownloadDir()
+            NewsDownloader:removeNewsButKeepFeedConfig()
+
+            assert.is_nil(lfs.attributes(tmp_dir .. "/Some Feed", "mode"))
+        end)
+
+        -- Ownership comes from having created the directory, not from its name: the
+        -- plugin reuses a directory that is already there, and must not claim it.
+        it("spares a folder with a feed's name that it did not create", function()
+            lfs.mkdir(tmp_dir .. "/Some Feed")
+            touch(tmp_dir .. "/Some Feed/my-own-book.epub")
+            -- deliberately not recorded
+
+            useTmpAsDownloadDir()
+            NewsDownloader:removeNewsButKeepFeedConfig()
+
+            assert.is_not_nil(lfs.attributes(tmp_dir .. "/Some Feed", "mode"))
+            assert.is_not_nil(lfs.attributes(tmp_dir .. "/Some Feed/my-own-book.epub", "mode"))
         end)
     end)
 end)
