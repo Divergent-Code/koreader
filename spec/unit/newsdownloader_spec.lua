@@ -378,4 +378,110 @@ describe("NewsDownloader module", function()
             assert.is_nil(getFeedItemTimestamp({ title = "x", link = "y" }))
         end)
     end)
+
+    describe("removeNewsButKeepFeedConfig", function()
+        local DataStorage = require("datastorage")
+        local FFIUtil = require("ffi/util")
+        local UIManager = require("ui/uimanager")
+        local lfs = require("libs/libkoreader-lfs")
+
+        local tmp_dir = DataStorage:getDataDir() .. "/newsdownloader.test.tmp"
+        local saved_dir, saved_show
+
+        local function touch(path)
+            local f = assert(io.open(path, "w"))
+            f:write("x")
+            f:close()
+        end
+
+        -- download_dir always carries a trailing slash in the running plugin, and
+        -- the delete relies on it to build paths, so the tests keep that invariant.
+        local function useTmpAsDownloadDir()
+            NewsDownloader.download_dir = tmp_dir .. "/"
+        end
+
+        before_each(function()
+            saved_dir = NewsDownloader.download_dir
+            -- the delete reports its result through a widget; keep the test headless
+            saved_show = UIManager.show
+            UIManager.show = function() end
+
+            NewsDownloader:forgetCreatedDirs()
+            FFIUtil.purgeDir(tmp_dir)
+            lfs.mkdir(tmp_dir)
+        end)
+
+        after_each(function()
+            NewsDownloader.download_dir = saved_dir
+            UIManager.show = saved_show
+            NewsDownloader:forgetCreatedDirs()
+            FFIUtil.purgeDir(tmp_dir)
+        end)
+
+        -- Regression test for #15508: the download folder is user-selectable, so
+        -- it can legitimately contain files the plugin never created. Deleting
+        -- "all downloaded items" must not take the rest of the folder with it.
+        it("leaves files it did not download alone", function()
+            -- a book, its sidecar directory, and a sync tool's marker directory
+            local not_ours = {
+                "MyBook.epub",
+                "MyBook.sdr",
+                "MyBook.sdr/metadata.epub.lua",
+                ".stfolder",
+                ".stfolder/marker",
+            }
+            touch(tmp_dir .. "/MyBook.epub")
+            lfs.mkdir(tmp_dir .. "/MyBook.sdr")
+            touch(tmp_dir .. "/MyBook.sdr/metadata.epub.lua")
+            lfs.mkdir(tmp_dir .. "/.stfolder")
+            touch(tmp_dir .. "/.stfolder/marker")
+
+            useTmpAsDownloadDir()
+            NewsDownloader:removeNewsButKeepFeedConfig()
+
+            local deleted = {}
+            for _, entry in ipairs(not_ours) do
+                if lfs.attributes(tmp_dir .. "/" .. entry, "mode") == nil then
+                    table.insert(deleted, entry)
+                end
+            end
+            assert.same({}, deleted)
+        end)
+
+        it("keeps the feed config", function()
+            touch(tmp_dir .. "/" .. NewsDownloader.feed_config_file)
+
+            useTmpAsDownloadDir()
+            NewsDownloader:removeNewsButKeepFeedConfig()
+
+            assert.is_not_nil(
+                lfs.attributes(tmp_dir .. "/" .. NewsDownloader.feed_config_file, "mode"))
+        end)
+
+        -- The other half of #15508: scoping the delete must not stop it working.
+        it("still deletes the feed folders it created", function()
+            lfs.mkdir(tmp_dir .. "/Some Feed")
+            touch(tmp_dir .. "/Some Feed/article.epub")
+            NewsDownloader:recordCreatedDir("Some Feed")
+
+            useTmpAsDownloadDir()
+            NewsDownloader:removeNewsButKeepFeedConfig()
+
+            assert.is_nil(lfs.attributes(tmp_dir .. "/Some Feed", "mode"))
+        end)
+
+        -- Ownership comes from having created the directory, not from its name: the
+        -- plugin reuses a directory that is already there, and must not claim it.
+        it("spares a folder with a feed's name that it did not create", function()
+            lfs.mkdir(tmp_dir .. "/Some Feed")
+            touch(tmp_dir .. "/Some Feed/my-own-book.epub")
+            -- deliberately not recorded
+
+            useTmpAsDownloadDir()
+            NewsDownloader:removeNewsButKeepFeedConfig()
+
+            assert.is_not_nil(lfs.attributes(tmp_dir .. "/Some Feed", "mode"))
+            assert.is_not_nil(lfs.attributes(tmp_dir .. "/Some Feed/my-own-book.epub", "mode"))
+        end)
+    end)
 end)

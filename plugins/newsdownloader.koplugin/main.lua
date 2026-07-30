@@ -23,6 +23,7 @@ local logger = require("logger")
 local socket = require("socket")
 local util = require("util")
 local _ = require("gettext")
+local N_ = _.ngettext
 local T = FFIUtil.template
 
 local NewsDownloader = WidgetContainer:extend{
@@ -36,6 +37,7 @@ local NewsDownloader = WidgetContainer:extend{
     download_dir = nil,
     file_extension = ".epub",
     config_key_custom_dl_dir = "custom_dl_dir",
+    config_key_created_dirs = "created_download_dirs",
     kv = nil, -- KeyValuePage
 }
 
@@ -259,6 +261,32 @@ function NewsDownloader:getSubMenuItems()
     }
     return sub_item_table
 end
+-- The folder this plugin creates for itself when the user has not chosen one.
+function NewsDownloader:getDefaultDownloadDir()
+    return ("%s/%s/"):format(DataStorage:getFullDataDir(), self.download_dir_name)
+end
+
+-- The feed folders this plugin created inside the current download folder, as a
+-- set of names. The download folder is user-selectable and may hold the user's
+-- own books, which cannot be told apart from downloaded news by inspection, so
+-- the delete is driven by this record rather than by listing the folder (#15508).
+function NewsDownloader:getCreatedDirs()
+    return self.settings:readSetting(self.config_key_created_dirs, {})
+end
+
+-- Only ever called where the plugin itself created the directory: one that was
+-- already there belongs to the user, and staying out of this record is what
+-- keeps it from being deleted.
+function NewsDownloader:recordCreatedDir(name)
+    self:getCreatedDirs()[name] = true
+    self.settings:flush()
+end
+
+function NewsDownloader:forgetCreatedDirs()
+    self.settings:saveSetting(self.config_key_created_dirs, {})
+    self.settings:flush()
+end
+
 -- lazyInitialization sets up variables that point to the
 -- Downloads folder and the feeds configuration file.
 function NewsDownloader:lazyInitialization()
@@ -269,10 +297,7 @@ function NewsDownloader:lazyInitialization()
         if self.settings:has(self.config_key_custom_dl_dir) then
             self.download_dir = self.settings:readSetting(self.config_key_custom_dl_dir)
         else
-            self.download_dir =
-                ("%s/%s/"):format(
-                    DataStorage:getFullDataDir(),
-                    self.download_dir_name)
+            self.download_dir = self:getDefaultDownloadDir()
         end
         logger.dbg("NewsDownloader: Custom directory set to:", self.download_dir)
         -- If the directory doesn't exist we will create it.
@@ -723,12 +748,13 @@ function NewsDownloader:processFeed(feed_type, feeds, cookies, http_auth, limit,
         cutoff = os.time() - max_age_seconds
     end
     -- Get the path to the output directory.
-    local feed_output_dir = ("%s%s/"):format(
-        self.download_dir,
-        util.getSafeFilename(util.htmlEntitiesToUtf8(feed_title)))
+    local feed_dir_name = util.getSafeFilename(util.htmlEntitiesToUtf8(feed_title))
+    local feed_output_dir = ("%s%s/"):format(self.download_dir, feed_dir_name)
     -- Create the output directory if it doesn't exist.
     if not lfs.attributes(feed_output_dir, "mode") then
         lfs.mkdir(feed_output_dir)
+        -- Claim it only here, where we are the one creating it.
+        self:recordCreatedDir(feed_dir_name)
     end
     -- Download the feed
     for index, feed in pairs(feed_item) do
@@ -909,20 +935,55 @@ end
 
 function NewsDownloader:removeNewsButKeepFeedConfig()
     logger.dbg("NewsDownloader: Removing news from :", self.download_dir)
-    for entry in lfs.dir(self.download_dir) do
-        if entry ~= "." and entry ~= ".." and entry ~= self.feed_config_file then
-            local entry_path = self.download_dir .. "/" .. entry
-            local entry_mode = lfs.attributes(entry_path, "mode")
-            if entry_mode == "file" then
-                os.remove(entry_path)
-            elseif entry_mode == "directory" then
-                FFIUtil.purgeDir(entry_path)
+    if self.download_dir == self:getDefaultDownloadDir() then
+        -- This folder is created by the plugin for its own use, so everything in
+        -- it is ours. Sweeping it also clears folders left by older versions,
+        -- which predate the record kept below.
+        for entry in lfs.dir(self.download_dir) do
+            if entry ~= "." and entry ~= ".." and entry ~= self.feed_config_file then
+                local entry_path = self.download_dir .. "/" .. entry
+                local entry_mode = lfs.attributes(entry_path, "mode")
+                if entry_mode == "file" then
+                    os.remove(entry_path)
+                elseif entry_mode == "directory" then
+                    FFIUtil.purgeDir(entry_path)
+                end
             end
         end
+        self:forgetCreatedDirs()
+        UIManager:show(InfoMessage:new{
+            text = _("All downloaded news feed items deleted.")
+        })
+        return
     end
-    UIManager:show(InfoMessage:new{
-        text = _("All downloaded news feed items deleted.")
-    })
+
+    -- A folder the user chose: delete only the feed folders this plugin created,
+    -- and leave everything else alone.
+    local created = self:getCreatedDirs()
+    local deleted = 0
+    for name in pairs(created) do
+        local path = self.download_dir .. name
+        if lfs.attributes(path, "mode") == "directory" then
+            FFIUtil.purgeDir(path)
+            deleted = deleted + 1
+        end
+        created[name] = nil
+    end
+    self.settings:flush()
+
+    if deleted == 0 then
+        UIManager:show(InfoMessage:new{
+            text = T(_("No downloaded news feed items to delete in:\n%1\n\nOnly the feed folders this plugin created are deleted. Anything else in this folder is left untouched, including news downloaded by an older version."),
+                BD.dirpath(self.download_dir)),
+        })
+    else
+        UIManager:show(InfoMessage:new{
+            text = T(N_("Deleted 1 downloaded news feed folder. The rest of the folder was left untouched.",
+                        "Deleted %1 downloaded news feed folders. The rest of the folder was left untouched.",
+                        deleted),
+                deleted),
+        })
+    end
 end
 
 function NewsDownloader:setCustomDownloadDirectory()
@@ -930,6 +991,9 @@ function NewsDownloader:setCustomDownloadDirectory()
         onConfirm = function(path)
             logger.dbg("NewsDownloader: set download directory to: ", path)
             self.settings:saveSetting(self.config_key_custom_dl_dir, ("%s/"):format(path))
+            -- The record holds names relative to the download folder, so it says
+            -- nothing about a different one.
+            self:forgetCreatedDirs()
             self.settings:flush()
 
             logger.dbg("NewsDownloader: Coping to new download folder previous self.feed_config_file from: ", self.feed_config_path)
