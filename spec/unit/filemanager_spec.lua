@@ -107,4 +107,53 @@ describe("FileManager module", function()
         assert.is_nil(lfs.attributes(tmp_sidecar))
         assert.is_nil(lfs.attributes(tmp_history))
     end)
+
+    describe("plus menu", function()
+        local function findButton(buttons, text)
+            for _, row in ipairs(buttons) do
+                for _, button in ipairs(row) do
+                    if button.text == text then return button end
+                end
+            end
+        end
+
+        local function withFileManager(fn)
+            local filemanager = FileManager:new{
+                dimen = Screen:getSize(),
+                root_path = "spec/front/unit/data",
+            }
+            local ok, err = pcall(fn, filemanager)
+            filemanager:onClose()
+            assert(ok, err)
+        end
+
+        it("offers a way up out of the current folder", function()
+            withFileManager(function(filemanager)
+                local _, buttons = filemanager:getPlusDialogButtons()
+                local button = findButton(buttons, "Folder up")
+                assert.is_not_nil(button)
+                assert.is_true(button.enabled)
+            end)
+        end)
+
+        it("keeps that entry in place but disabled when the home folder is locked", function()
+            local saved_lock = G_reader_settings:readSetting("lock_home_folder")
+            local saved_home = G_reader_settings:readSetting("home_dir")
+            finally(function()
+                G_reader_settings:saveSetting("lock_home_folder", saved_lock)
+                G_reader_settings:saveSetting("home_dir", saved_home)
+            end)
+
+            withFileManager(function(filemanager)
+                G_reader_settings:saveSetting("lock_home_folder", true)
+                G_reader_settings:saveSetting("home_dir", filemanager.file_chooser.path)
+
+                local _, buttons = filemanager:getPlusDialogButtons()
+                local button = findButton(buttons, "Folder up")
+                -- still present, so the menu does not change shape under the user
+                assert.is_not_nil(button)
+                assert.is_false(button.enabled)
+            end)
+        end)
+    end)
 end)
