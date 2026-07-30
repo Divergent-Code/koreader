@@ -699,6 +699,22 @@ function FileManager:getPlusDialogButtons()
             },
             {
                 {
+                    -- In mosaic mode the ".." entry is just the first item of the
+                    -- grid, so in a large folder it can be pages away. Kept next to
+                    -- "Go to HOME folder" as the other way of leaving this folder,
+                    -- and disabled rather than hidden so it keeps its position.
+                    text = _("Folder up"),
+                    enabled = folder ~= "/"
+                        and not (G_reader_settings:isTrue("lock_home_folder")
+                                 and folder == G_reader_settings:readSetting("home_dir")),
+                    callback = function()
+                        UIManager:close(self.plus_dialog)
+                        self.file_chooser:onFolderUp()
+                    end
+                },
+            },
+            {
+                {
                     text = _("Go to HOME folder"),
                     callback = function()
                         UIManager:close(self.plus_dialog)
