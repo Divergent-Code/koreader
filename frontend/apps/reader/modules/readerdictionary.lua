@@ -970,11 +970,84 @@ function ReaderDictionary:_genDownloadDictionariesMenu()
     return menu_items
 end
 
+-- A dictionary is a folder holding its .ifo and the data files beside it, so
+-- deleting one means removing that folder. getIfosInDir() recurses, though, so a
+-- stray .ifo sitting directly in a dictionary root would give us the root itself
+-- -- and deleting that would take every other dictionary with it.
+function ReaderDictionary:getDeletableDictDir(ifo)
+    local dir = ffiUtil.dirname(ifo.file)
+    if dir == self.data_dir or dir == self.data_dir .. "_ext" then
+        return nil
+    end
+    return dir
+end
+
 function ReaderDictionary:showDictionariesMenu(changed_callback)
     -- Work on local copy, save to settings only when SortWidget is closed with the accept button
     local dicts_disabled = util.tableDeepCopy(self.dicts_disabled)
 
+    -- Declared here because deleting has to fix up the widget's paging.
+    local sort_widget
+
     local sort_items = {}
+
+    local function deleteDictionary(ifo, refresh_callback)
+        local dict_dir = self:getDeletableDictDir(ifo)
+        if not dict_dir then
+            UIManager:show(InfoMessage:new{
+                text = T(_("Cannot delete %1: its files are not in a folder of their own."), ifo.name),
+            })
+            return
+        end
+        UIManager:show(ConfirmBox:new{
+            text = T(_("Delete this dictionary permanently?\n\n%1"), ifo.name),
+            ok_text = _("Delete"),
+            ok_callback = function()
+                local ok, err = ffiUtil.purgeDir(dict_dir)
+                if not ok then
+                    UIManager:show(InfoMessage:new{
+                        text = T(_("Failed to delete:\n%1"), err or dict_dir),
+                    })
+                    return
+                end
+                dicts_disabled[ifo.file] = nil
+                for i = #available_ifos, 1, -1 do
+                    if available_ifos[i] == ifo then
+                        table.remove(available_ifos, i)
+                    end
+                end
+                for i = #sort_items, 1, -1 do
+                    if sort_items[i].ifo == ifo then
+                        table.remove(sort_items, i)
+                    end
+                end
+                -- Reordering snapshots the table so Cancel can restore it. That
+                -- snapshot is a deep copy taken before the deletion, so drop the
+                -- row from it too, or cancelling would bring back a dictionary
+                -- whose files are already gone. Match on file, not identity.
+                if sort_widget.orig_item_table then
+                    for i = #sort_widget.orig_item_table, 1, -1 do
+                        if sort_widget.orig_item_table[i].ifo.file == ifo.file then
+                            table.remove(sort_widget.orig_item_table, i)
+                        end
+                    end
+                end
+                -- sdcv is told which dictionaries to use at lookup time, and the
+                -- deletion has already happened, so refresh now rather than on
+                -- accept: the widget may still be dismissed with Cancel.
+                self:updateSdcvDictNamesOptions()
+                -- pages is computed once in SortWidget:init(), so the footer and
+                -- page navigation go stale unless it is recomputed here.
+                sort_widget.pages = math.max(1, math.ceil(#sort_items / sort_widget.items_per_page))
+                if sort_widget.show_page > sort_widget.pages then
+                    sort_widget.show_page = sort_widget.pages
+                end
+                sort_widget.marked = 0 -- indexes have shifted
+                refresh_callback()
+            end,
+        })
+    end
+
     for _, ifo in pairs(available_ifos) do
         table.insert(sort_items, {
             text = ifo.name,
@@ -985,6 +1058,9 @@ function ReaderDictionary:showDictionariesMenu(changed_callback)
                     dicts_disabled[ifo.file] = true
                 end
             end,
+            hold_callback = function(item, refresh_callback)
+                deleteDictionary(item.ifo, refresh_callback)
+            end,
             checked_func = function()
                 return not dicts_disabled[ifo.file]
             end,
@@ -992,7 +1068,7 @@ function ReaderDictionary:showDictionariesMenu(changed_callback)
         })
     end
 
-    local sort_widget = SortWidget:new{
+    sort_widget = SortWidget:new{
         title = _("Manage installed dictionaries"),
         item_table = sort_items,
         callback = function()

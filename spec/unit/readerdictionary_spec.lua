@@ -59,4 +59,36 @@ describe("Readerdictionary module", function()
         end
         readerui.languagesupport.extraDictionaryFormCandidates:revert()
     end)
+
+    describe("getDeletableDictDir", function()
+        -- Deleting a dictionary removes the folder holding its .ifo. Since
+        -- getIfosInDir() recurses, an .ifo directly in a dictionary root would
+        -- otherwise resolve to the root itself, and deleting that would take
+        -- every installed dictionary with it.
+        it("returns the dictionary's own folder", function()
+            local dir = dictionary:getDeletableDictDir{
+                file = dictionary.data_dir .. "/stardict-something/x.ifo",
+            }
+            assert.equals(dictionary.data_dir .. "/stardict-something", dir)
+        end)
+
+        it("refuses when the .ifo sits directly in the dictionary root", function()
+            assert.is_nil(dictionary:getDeletableDictDir{
+                file = dictionary.data_dir .. "/loose.ifo",
+            })
+        end)
+
+        it("refuses for the _ext root as well", function()
+            assert.is_nil(dictionary:getDeletableDictDir{
+                file = dictionary.data_dir .. "_ext/loose.ifo",
+            })
+        end)
+
+        it("still allows a folder inside the _ext root", function()
+            local dir = dictionary:getDeletableDictDir{
+                file = dictionary.data_dir .. "_ext/stardict-other/x.ifo",
+            }
+            assert.equals(dictionary.data_dir .. "_ext/stardict-other", dir)
+        end)
+    end)
 end)
