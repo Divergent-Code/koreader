@@ -73,7 +73,9 @@ return {
         "----------------------------",
         "screen_notification",
     },
-    ["search"] = {},
+    ["search"] = {
+        "file_search",
+    },
     ["setting"] = {
         "frontlight",
         "night_mode",
@@ -132,7 +134,6 @@ return {
         "exporter",
         "external_keyboard",
         "file_ext_assoc",
-        "file_search",
         "file_search_results",
         "filebrowser_settings",
         "find_book_in_calibre_catalog",

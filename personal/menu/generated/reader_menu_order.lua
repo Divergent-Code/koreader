@@ -52,6 +52,7 @@ return {
         "skim_to",
         "----------------------------",
         "go_to_previous_location",
+        "go_to_next_location",
     },
     ["network"] = {
         "network_wifi",
@@ -174,7 +175,6 @@ return {
         "font_ui_fallbacks",
         "fulltext_search_findall_results",
         "fulltext_search_settings",
-        "go_to_next_location",
         "handmade_hidden_flows",
         "handmade_settings",
         "handmade_toc",

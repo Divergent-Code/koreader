@@ -9,7 +9,10 @@ return {
     reader = {
         -- reading: the things touched mid-book
         "table_of_contents", "bookmarks", "toggle_bookmark", "book_map",
-        "page_browser", "go_to", "skim_to", "go_to_previous_location",
+        -- both directions: keeping only "previous" left no way back forward
+        -- after following a link or footnote.
+        "page_browser", "go_to", "skim_to",
+        "go_to_previous_location", "go_to_next_location",
 
         -- how the text looks
         "document_settings", "change_font", "typography", "set_render_style",
@@ -35,7 +38,10 @@ return {
         "book_status", "book_info", "help", "exit_menu",
         "frontlight", "night_mode", "network", "screen", "taps_and_gestures",
         "statistics", "profiles", "news_downloader", "more_tools",
+        -- file_search finds a book by name. Note fulltext_search is reader-only
+        -- and does not exist here, so without this the browser has no search at
+        -- all -- listing it here was a no-op that looked like coverage.
         "filemanager_display_mode", "sort_by", "reverse_sorting",
-        "show_filter", "fulltext_search",
+        "show_filter", "file_search",
     },
 }
