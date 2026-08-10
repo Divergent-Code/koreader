@@ -34,8 +34,14 @@ return {
     },
 
     filemanager = {
-        "history", "open_previous_document", "favorites", "collections",
-        "book_status", "book_info", "help", "exit_menu",
+        -- open_last_document, not open_previous_document: the latter is the
+        -- reader's id and does not exist here, so listing it kept nothing and
+        -- the browser had no way back to the book in progress.
+        -- book_status and book_info were the same mistake, with nothing to
+        -- restore -- in the browser that information is a long-press on a file,
+        -- not a menu entry.
+        "history", "open_last_document", "favorites", "collections",
+        "help", "exit_menu",
         "frontlight", "night_mode", "network", "screen", "taps_and_gestures",
         "statistics", "profiles", "news_downloader", "more_tools",
         -- file_search finds a book by name. Note fulltext_search is reader-only

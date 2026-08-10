@@ -20,6 +20,26 @@ local SEP = "----------------------------"
 local keep = {}
 for _, id in ipairs(keep_list) do keep[id] = true end
 
+-- An id that names nothing is silently harmless: survive() only ever walks the
+-- real tree, so keep[id] is written and never read, and the entry neither
+-- appears nor is disabled. That reads exactly like coverage. Collect every id
+-- the menu actually contains and say which keep-list entries matched none.
+local known = {}
+for key, list in pairs(order) do
+    if not key:match("^KOMenu:") then known[key] = true end
+    if type(list) == "table" then
+        for _, child in ipairs(list) do
+            if child ~= SEP then known[child] = true end
+        end
+    end
+end
+
+local unknown = {}
+for _, id in ipairs(keep_list) do
+    if not known[id] then unknown[#unknown + 1] = id end
+end
+table.sort(unknown)
+
 -- Top-level buttons are the menu's skeleton; keep any that still have content.
 local tops = {}
 for _, id in ipairs(order["KOMenu:menu_buttons"]) do tops[id] = true end
@@ -76,6 +96,18 @@ local function quote(s) return string.format("%q", s) end
 local out = {}
 out[#out + 1] = "-- Generated menu override. Delete this file to get the full menu back."
 out[#out + 1] = "-- Hiding an entry does not change the setting behind it."
+if #unknown > 0 then
+    -- Also in the file, not just on stderr: this survives into git and shows up
+    -- in a diff, so a miss cannot be lost to scrollback.
+    out[#out + 1] = "--"
+    out[#out + 1] = string.format(
+        "-- WARNING: %d keep-list entr%s for %q matched nothing in this menu and",
+        #unknown, #unknown == 1 and "y" or "ies", arg[3])
+    out[#out + 1] = "-- had no effect. Wrong menu, renamed upstream, or a typo:"
+    for _, id in ipairs(unknown) do
+        out[#out + 1] = string.format("--     %s", id)
+    end
+end
 out[#out + 1] = "return {"
 
 local names = {}
@@ -109,3 +141,14 @@ out[#out + 1] = "}"
 
 print(table.concat(out, "\n"))
 io.stderr:write(string.format("kept %d lists, hid %d entries\n", #names, #dropped_names))
+
+if #unknown > 0 then
+    io.stderr:write(string.format(
+        "\n!! %d keep-list entr%s for %q matched nothing and had no effect:\n",
+        #unknown, #unknown == 1 and "y" or "ies", arg[3]))
+    for _, id in ipairs(unknown) do
+        io.stderr:write(string.format("!!     %s\n", id))
+    end
+    io.stderr:write("!! Wrong menu, renamed upstream, or a typo. The output is\n")
+    io.stderr:write("!! still valid -- these ids simply do nothing.\n\n")
+end

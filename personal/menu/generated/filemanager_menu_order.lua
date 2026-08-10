@@ -22,6 +22,7 @@ return {
     },
     ["main"] = {
         "history",
+        "open_last_document",
         "----------------------------",
         "favorites",
         "collections",
@@ -149,7 +150,6 @@ return {
         "move_to_archive",
         "navigation",
         "opds",
-        "open_last_document",
         "opening_page_location_stack",
         "ota_update",
         "pageturn_power",
